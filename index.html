@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Визуализация полигонов</title>
+    <!-- Bootstrap CSS -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <!-- Custom CSS -->
+    <link rel="stylesheet" href="css/styles.css">
+    <!-- Config (загружается первым для получения API ключа) -->
+    <script src="js/config.js"></script>
+    <!-- Yandex Maps API Loader -->
+    <script>
+        // Создаем Promise для отслеживания загрузки API
+        window.ymapsLoadPromise = new Promise((resolve, reject) => {
+            // Функция-callback, которую вызовет Яндекс.Карты после загрузки
+            window.ymapsInit = function() {
+                console.log('Яндекс.Карты API готов к использованию');
+                resolve();
+            };
+            
+            // Загружаем скрипт с callback параметром
+            const script = document.createElement('script');
+            script.src = `https://api-maps.yandex.ru/2.1/?apikey=${CONFIG.YANDEX_MAPS_API_KEY}&lang=${CONFIG.MAPS_LANGUAGE}&onload=ymapsInit`;
+            script.type = 'text/javascript';
+            script.onerror = () => reject(new Error('Ошибка загрузки Yandex Maps API. Проверьте API ключ.'));
+            document.head.appendChild(script);
+        });
+    </script>
+</head>
+<body>
+    <div id="main-layout">
+        <!-- Sidebar -->
+        <div id="sidebar">
+            <h4 class="mb-3">Визуализация полигонов</h4>
+            
+            <!-- Режим просмотра -->
+            <div class="mb-4">
+                <label for="viewModeSelect" class="form-label fw-bold">Режим просмотра:</label>
+                <select class="form-select form-select-sm" id="viewModeSelect">
+                    <option value="before">До объединения</option>
+                    <option value="after">После объединения</option>
+                </select>
+            </div>
+
+            <!-- Фильтры -->
+            <form id="filters-form">
+                <div class="d-flex justify-content-between align-items-center mb-3">
+                    <h5 class="mb-0">Фильтры</h5>
+                    <button type="button" class="btn btn-sm btn-outline-secondary" id="resetFilters" title="Сбросить фильтры">
+                        ↻
+                    </button>
+                </div>
+                
+                <!-- Фильтр по городу -->
+                <div class="mb-3">
+                    <label for="cityFilter" class="form-label">Город:</label>
+                    <input type="text" class="form-control form-control-sm" id="cityFilter" 
+                           placeholder="Начните вводить название..." autocomplete="off">
+                    <div id="citySuggestions" class="suggestions-dropdown"></div>
+                </div>
+
+                <!-- Фильтр по pentagon_polygon_id -->
+                <div class="mb-3">
+                    <label for="pentagonFilter" class="form-label">Pentagon Polygon ID:</label>
+                    <div class="d-flex gap-2 mb-2">
+                        <button type="button" class="btn btn-outline-primary btn-sm flex-fill" id="selectAllPentagons">
+                            Выбрать все
+                        </button>
+                        <button type="button" class="btn btn-outline-secondary btn-sm flex-fill" id="clearPentagons">
+                            Очистить
+                        </button>
+                    </div>
+                    <div id="selectedPentagons" class="selected-tags mb-2"></div>
+                    <input type="text" class="form-control form-control-sm" id="pentagonFilter" 
+                           placeholder="Начните вводить ID..." autocomplete="off">
+                    <div id="pentagonSuggestions" class="suggestions-dropdown"></div>
+                </div>
+
+                <!-- Показать границы пентагонов -->
+                <div class="mb-3 form-check">
+                    <input type="checkbox" class="form-check-input" id="showPentagons" checked>
+                    <label class="form-check-label" for="showPentagons">
+                        Показать границы пентагонов
+                    </label>
+                </div>
+            </form>
+
+            <!-- Горячие клавиши -->
+            <div class="mt-4">
+                <button class="btn btn-outline-info btn-sm w-100 d-flex justify-content-between align-items-center" 
+                        type="button" 
+                        data-bs-toggle="collapse" 
+                        data-bs-target="#hotkeysCollapse" 
+                        aria-expanded="false" 
+                        aria-controls="hotkeysCollapse">
+                    <span>⌨️ Горячие клавиши</span>
+                    <span class="collapse-arrow">▼</span>
+                </button>
+                <div class="collapse mt-2" id="hotkeysCollapse">
+                    <div class="card card-body p-2" style="font-size: 0.85rem;">
+                        <div class="mb-2">
+                            <strong>Режимы:</strong>
+                            <div class="ms-2">
+                                <div><kbd>E</kbd> — Режим редактирования</div>
+                                <div><kbd>Esc</kbd> — Отмена/Выход</div>
+                            </div>
+                        </div>
+                        <div class="mb-2">
+                            <strong>Редактирование:</strong>
+                            <div class="ms-2">
+                                <div><kbd>Delete</kbd> / <kbd>Backspace</kbd> — Удалить выбранное</div>
+                                <div><kbd>Ctrl+S</kbd> — Сохранить изменения</div>
+                            </div>
+                        </div>
+                        <div class="mb-2">
+                            <strong>Выделение:</strong>
+                            <div class="ms-2">
+                                <div><kbd>B</kbd> — Рамка выделения</div>
+                                <div><kbd>Shift+Клик</kbd> — Множественный выбор</div>
+                                <div><kbd>Двойной клик</kbd> — Редактировать точки</div>
+                                <div><kbd>Перетаскивание</kbd> — Переместить полигон(ы)</div>
+                            </div>
+                        </div>
+                        <div>
+                            <strong>Точки полигона:</strong>
+                            <div class="ms-2">
+                                <div><kbd>Двойной клик</kbd> — Добавить точку</div>
+                                <div><kbd>Перетаскивание</kbd> — Переместить точку</div>
+                                <div><kbd>Delete</kbd> / <kbd>Backspace</kbd> — Удалить точку</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Resizer -->
+        <div id="resizer">
+            <button id="sidebar-toggle" type="button" title="Скрыть панель">
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <polyline points="15,6 9,12 15,18"></polyline>
+                </svg>
+            </button>
+        </div>
+
+        <!-- Map Container -->
+        <div id="map-container">
+            <!-- Editor Toolbar -->
+            <div id="editor-toolbar" class="editor-toolbar">
+                <button id="edit-mode-btn" class="toolbar-btn-round" title="Редактировать (E)">
+                    <span>✏️</span>
+                </button>
+                <button id="new-polygon-btn" class="toolbar-btn-round" title="Новый полигон (N)" disabled>
+                    <span>➕</span>
+                </button>
+                <button id="delete-btn" class="toolbar-btn-round" title="Удалить (Delete)" disabled>
+                    <span>🗑️</span>
+                </button>
+                <button id="box-select-btn" class="toolbar-btn-round" title="Рамка выделения (B)" disabled>
+                    <span>⬚</span>
+                </button>
+                <button id="save-changes-btn" class="toolbar-btn-round toolbar-btn-save" title="Сохранить (Ctrl+S)" disabled>
+                    <span>💾</span>
+                </button>
+                <button id="cancel-edit-btn" class="toolbar-btn-round" title="Отмена (Esc)" disabled>
+                    <span>✖️</span>
+                </button>
+            </div>
+            
+            <div id="map"></div>
+            <!-- Loading indicator -->
+            <div id="loading-indicator" class="loading-indicator">
+                <div class="spinner-border text-primary" role="status">
+                    <span class="visually-hidden">Загрузка...</span>
+                </div>
+                <div class="mt-2">Загрузка данных...</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Bootstrap JS Bundle -->
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+    
+    <!-- Application Scripts -->
+    <script src="js/data-loader.js"></script>
+    <script src="js/map.js"></script>
+    <script src="js/sidebar.js"></script>
+    <script src="js/editor.js"></script>
+    <script src="js/app.js"></script>
+</body>
+</html>
